@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  notificationMessage,
   parseLatestVideos,
   parseWhatsNewRss,
   resolveStableIds
@@ -66,6 +67,16 @@ test("parses the JW.org latest-videos feed", () => {
   assert.equal(result[0].id, "docid-123-1-video");
   assert.equal(result[0].publication_date, "2026-06-14");
   assert.equal(result[0].description, "3:21");
+});
+
+test("creates a concise email for newly discovered content", () => {
+  const message = notificationMessage([
+    { title: "A new article", url: "https://www.jw.org/en/library/example/" }
+  ]);
+
+  assert.equal(message.subject, "New on JW.org: A new article");
+  assert.match(message.text, /A new article/);
+  assert.match(message.text, /https:\/\/www\.jw\.org\/en\/library\/example\//);
 });
 
 test("preserves existing video IDs while using RSS GUIDs for articles", () => {

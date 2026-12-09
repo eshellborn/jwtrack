@@ -168,6 +168,61 @@ async function loadExistingItems(supabaseUrl, secretKey) {
   return readResponse(response, "Loading existing content");
 }
 
+async function loadNotificationSubscribers(supabaseUrl, secretKey) {
+  const endpoint = new URL("/rest/v1/rpc/notification_subscribers", supabaseUrl);
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: supabaseHeaders(secretKey, { "Content-Type": "application/json" }),
+    body: "{}"
+  });
+  const subscribers = await readResponse(response, "Loading notification subscribers");
+  return Array.isArray(subscribers)
+    ? subscribers.map(({ email }) => cleanText(email)).filter(Boolean)
+    : [];
+}
+
+export function notificationMessage(items) {
+  const subject = items.length === 1
+    ? `New on JW.org: ${items[0].title}`
+    : `${items.length} new items on JW.org`;
+  const text = [
+    "JW Track found new content:",
+    "",
+    ...items.map((item) => `• ${item.title}\n  ${item.url}`),
+    "",
+    "Open JW Track to view the latest updates."
+  ].join("\n");
+
+  return { subject, text };
+}
+
+async function sendNotificationEmails(items, recipients, resendApiKey, fromEmail) {
+  if (!items.length || !recipients.length) return 0;
+  if (!resendApiKey) throw new Error("RESEND_API_KEY is required to send notifications.");
+  if (!fromEmail) throw new Error("RESEND_FROM_EMAIL is required to send notifications.");
+
+  const { subject, text } = notificationMessage(items);
+  for (let start = 0; start < recipients.length; start += 100) {
+    const emails = recipients.slice(start, start + 100).map((to) => ({
+      from: fromEmail,
+      to: [to],
+      subject,
+      text
+    }));
+    const response = await fetch("https://api.resend.com/emails/batch", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(emails)
+    });
+    await readResponse(response, "Sending notification email");
+  }
+
+  return recipients.length;
+}
+
 export function resolveStableIds(scrapedItems, existingItems) {
   const existingVideos = new Map(
     existingItems
@@ -314,6 +369,19 @@ async function main() {
       console.log(`- ${item.type} [${item.id}]: ${item.title}`);
     }
     return;
+  }
+
+  // Deliver before recording the items. If delivery fails, the next scheduled
+  // run will retry instead of silently losing a notification.
+  if (newItems.length) {
+    const recipients = await loadNotificationSubscribers(supabaseUrl, secretKey);
+    const recipientCount = await sendNotificationEmails(
+      newItems,
+      recipients,
+      process.env.RESEND_API_KEY,
+      process.env.RESEND_FROM_EMAIL
+    );
+    console.log(`Sent notifications to ${recipientCount} subscriber(s).`);
   }
 
   await upsertItems(supabaseUrl, secretKey, scrapedItems);

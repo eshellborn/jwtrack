@@ -8,6 +8,7 @@ const videoFeedUrl = "https://b.jw-cdn.org/apis/mediator/v1/categories/E/LatestV
 const defaultSupabaseUrl = "https://fgikbmwjdentpumhdzeu.supabase.co";
 const minimumArticleCount = 10;
 const minimumVideoCount = 3;
+const notificationRecipients = ["eshellborn@gmail.com"];
 
 function cleanText(value) {
   return String(value || "")
@@ -166,19 +167,6 @@ async function loadExistingItems(supabaseUrl, secretKey) {
   });
 
   return readResponse(response, "Loading existing content");
-}
-
-async function loadNotificationSubscribers(supabaseUrl, secretKey) {
-  const endpoint = new URL("/rest/v1/rpc/notification_subscribers", supabaseUrl);
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: supabaseHeaders(secretKey, { "Content-Type": "application/json" }),
-    body: "{}"
-  });
-  const subscribers = await readResponse(response, "Loading notification subscribers");
-  return Array.isArray(subscribers)
-    ? subscribers.map(({ email }) => cleanText(email)).filter(Boolean)
-    : [];
 }
 
 export function notificationMessage(items) {
@@ -374,10 +362,9 @@ async function main() {
   // Deliver before recording the items. If delivery fails, the next scheduled
   // run will retry instead of silently losing a notification.
   if (newItems.length) {
-    const recipients = await loadNotificationSubscribers(supabaseUrl, secretKey);
     const recipientCount = await sendNotificationEmails(
       newItems,
-      recipients,
+      notificationRecipients,
       process.env.RESEND_API_KEY,
       process.env.RESEND_FROM_EMAIL
     );
